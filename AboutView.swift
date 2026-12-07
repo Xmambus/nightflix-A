@@ -255,6 +255,7 @@ struct SettingsView: View {
                     hapticsSection
                     accentColorSection
                     apiKeyLink
+                    providerLink
                     updatesSection
 
                     VStack(spacing: 12) {
@@ -424,6 +425,43 @@ struct SettingsView: View {
         })
         .accessibilityLabel("TMDB API Key")
         .accessibilityHint("Opens a page to set a custom TMDB API key.")
+    }
+
+    private var providerLink: some View {
+        NavigationLink {
+            ProviderURLView()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "link")
+                    .font(.headline)
+                    .foregroundStyle(NightFlixStyle.accentColor)
+                    .frame(width: 24)
+
+                Text("Provider URL")
+                    .font(.headline)
+                    .foregroundStyle(NightFlixStyle.primaryTextColor)
+
+                Spacer(minLength: 8)
+
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(NightFlixStyle.secondaryTextColor)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(NightFlixStyle.cardColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(NightFlixStyle.borderColor, lineWidth: 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture().onEnded {
+            HapticManager.shared.selection()
+        })
+        .accessibilityLabel("Provider URL")
+        .accessibilityHint("Opens a page to set a custom provider URL.")
     }
 
     private var updatesSection: some View {
@@ -680,6 +718,135 @@ struct TMDBAPIKeyView: View {
         settings.resetTMDBCredential()
         tmdbKeyInput = ""
         tmdbKeyError = nil
+        isFieldFocused = false
+
+        if wasCustom {
+            HapticManager.shared.success()
+        }
+    }
+}
+
+struct ProviderURLView: View {
+    @EnvironmentObject private var settings: AppSettingsManager
+    @State private var providerInput = ""
+    @State private var providerError: String?
+    @FocusState private var isFieldFocused: Bool
+
+    var body: some View {
+        ZStack {
+            NightFlixStyle.backgroundColor.ignoresSafeArea()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    providerCard
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+                .padding(.bottom, 130)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .navigationTitle("Provider URL")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .tint(NightFlixStyle.accentColor)
+        .onAppear {
+            providerInput = settings.customStreamingProviderOverride
+        }
+    }
+
+    private var providerCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Nightflix uses a built-in provider. Enter your own provider URL to use it instead. The app adds /movie/{id} and /tv/{id}/{season}/{episode} to it.")
+                .font(.footnote)
+                .foregroundStyle(NightFlixStyle.secondaryTextColor)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                Image(systemName: settings.isUsingCustomStreamingProvider ? "link.circle.fill" : "checkmark.seal.fill")
+                    .foregroundStyle(settings.isUsingCustomStreamingProvider ? NightFlixStyle.accentColor : NightFlixStyle.secondaryTextColor)
+                Text(settings.isUsingCustomStreamingProvider ? "Using your custom provider" : "Using the default provider")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(NightFlixStyle.primaryTextColor)
+            }
+
+            TextField("https://provider.example", text: $providerInput)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($isFieldFocused)
+                .nightFlixInputFieldStyle()
+
+            if let providerError {
+                Label(providerError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(NightFlixStyle.accentColor)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button {
+                saveProvider()
+            } label: {
+                Text("Save Provider URL")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(NightFlixStyle.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                restoreDefaultProvider()
+            } label: {
+                settingsOutlineButtonLabel(
+                    title: "Restore Default Provider",
+                    systemImage: "arrow.counterclockwise",
+                    accessibilityHint: "Removes your custom provider URL and reverts to the built-in default."
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(!settings.isUsingCustomStreamingProvider)
+            .opacity(settings.isUsingCustomStreamingProvider ? 1 : 0.5)
+        }
+        .padding(16)
+        .background(NightFlixStyle.cardColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(NightFlixStyle.borderColor, lineWidth: 1)
+        }
+    }
+
+    private func saveProvider() {
+        isFieldFocused = false
+        let normalized = NightFlixUserConfiguration.normalizedStreamingProviderBaseURL(from: providerInput)
+
+        guard !normalized.isEmpty else {
+            restoreDefaultProvider()
+            return
+        }
+
+        guard let components = URLComponents(string: normalized),
+              components.scheme != nil,
+              let host = components.host,
+              host.contains(".") else {
+            HapticManager.shared.error()
+            providerError = "That doesn't look like a valid URL."
+            return
+        }
+
+        providerError = nil
+        settings.streamingProviderBaseURL = normalized
+        providerInput = settings.customStreamingProviderOverride
+        HapticManager.shared.success()
+    }
+
+    private func restoreDefaultProvider() {
+        let wasCustom = settings.isUsingCustomStreamingProvider
+        settings.resetStreamingProvider()
+        providerInput = ""
+        providerError = nil
         isFieldFocused = false
 
         if wasCustom {
