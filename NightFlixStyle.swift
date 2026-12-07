@@ -217,6 +217,24 @@ final class AppSettingsManager: ObservableObject {
         accentColorHexStorage = ""
     }
 
+    /// True when a user-supplied provider URL is overriding the built-in default.
+    var isUsingCustomStreamingProvider: Bool {
+        !customStreamingProviderOverride.isEmpty
+    }
+
+    /// The raw user-saved provider URL, or "" when the default is in use.
+    /// (Unlike `streamingProviderBaseURL`, this never falls back to the default.)
+    var customStreamingProviderOverride: String {
+        NightFlixUserConfiguration.normalizedStreamingProviderBaseURL(from: streamingProviderBaseURLStorage)
+    }
+
+    /// Drops any custom provider so the app reverts to the built-in default.
+    func resetStreamingProvider() {
+        guard !streamingProviderBaseURLStorage.isEmpty else { return }
+        objectWillChange.send()
+        streamingProviderBaseURLStorage = ""
+    }
+
     var hasConfiguredTMDBCredential: Bool {
         NightFlixUserConfiguration.isValidTMDBReadAccessToken(tmdbCredential)
     }
